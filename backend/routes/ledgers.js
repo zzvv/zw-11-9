@@ -1,7 +1,15 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const Contract = require('../models/Contract');
 const PaymentPlan = require('../models/PaymentPlan');
+
+const toIdString = (id) => {
+  if (!id) return '';
+  if (id instanceof mongoose.Types.ObjectId) return id.toString();
+  if (typeof id === 'string') return id;
+  return String(id);
+};
 
 router.get('/', async (req, res) => {
   try {
@@ -12,22 +20,24 @@ router.get('/', async (req, res) => {
 
     const paymentMap = {};
     paymentPlans.forEach(plan => {
-      if (!paymentMap[plan.contractId]) {
-        paymentMap[plan.contractId] = { paid: 0, pending: 0, overdue: 0 };
+      const cid = toIdString(plan.contractId);
+      if (!paymentMap[cid]) {
+        paymentMap[cid] = { paid: 0, pending: 0, overdue: 0 };
       }
       if (plan.status === '已付款') {
-        paymentMap[plan.contractId].paid += (plan.paidAmount || plan.amount);
+        paymentMap[cid].paid += Number(plan.paidAmount || 0);
       } else if (plan.status === '已逾期') {
-        paymentMap[plan.contractId].overdue += plan.amount;
+        paymentMap[cid].overdue += Number(plan.amount || 0);
       } else {
-        paymentMap[plan.contractId].pending += plan.amount;
+        paymentMap[cid].pending += Number(plan.amount || 0);
       }
     });
 
     const partyMap = {};
 
     allContracts.forEach(contract => {
-      const paymentInfo = paymentMap[contract._id] || { paid: 0, pending: 0, overdue: 0 };
+      const cid = toIdString(contract._id);
+      const paymentInfo = paymentMap[cid] || { paid: 0, pending: 0, overdue: 0 };
 
       ['partyA', 'partyB'].forEach(roleKey => {
         const party = contract[roleKey];
@@ -53,7 +63,7 @@ router.get('/', async (req, res) => {
         }
 
         const entry = partyMap[partyName];
-        entry.totalAmount += contract.amount;
+        entry.totalAmount += Number(contract.amount || 0);
         entry.paidAmount += paymentInfo.paid;
         entry.pendingAmount += paymentInfo.pending;
         entry.overdueAmount += paymentInfo.overdue;
@@ -67,14 +77,17 @@ router.get('/', async (req, res) => {
           contractNo: contract.contractNo,
           name: contract.name,
           type: contract.type,
-          amount: contract.amount,
+          amount: Number(contract.amount || 0),
+          paidAmount: paymentInfo.paid,
+          pendingAmount: paymentInfo.pending,
+          overdueAmount: paymentInfo.overdue,
           signDate: contract.signDate,
           status: contract.status,
           role: roleKey === 'partyA' ? '甲方' : '乙方',
-          executedAmount: contract.executedAmount || 0
+          executedAmount: Number(contract.executedAmount || 0)
         });
 
-        if (!entry.lastContractDate || contract.signDate > entry.lastContractDate) {
+        if (!entry.lastContractDate || new Date(contract.signDate) > new Date(entry.lastContractDate)) {
           entry.lastContractDate = contract.signDate;
           entry.lastContractStatus = contract.status;
         }
@@ -87,7 +100,7 @@ router.get('/', async (req, res) => {
       const kw = keyword.toLowerCase();
       result = result.filter(p =>
         p.name.toLowerCase().includes(kw) ||
-        p.contact?.toLowerCase().includes(kw)
+        (p.contact && p.contact.toLowerCase().includes(kw))
       );
     }
 
@@ -130,10 +143,11 @@ router.get('/:partyName', async (req, res) => {
 
     const paymentMap = {};
     paymentPlans.forEach(plan => {
-      if (!paymentMap[plan.contractId]) {
-        paymentMap[plan.contractId] = [];
+      const cid = toIdString(plan.contractId);
+      if (!paymentMap[cid]) {
+        paymentMap[cid] = [];
       }
-      paymentMap[plan.contractId].push(plan);
+      paymentMap[cid].push(plan);
     });
 
     let contact = '';
@@ -146,6 +160,7 @@ router.get('/:partyName', async (req, res) => {
     let totalOverdue = 0;
 
     const detailedContracts = contracts.map(contract => {
+      const cid = toIdString(contract._id);
       const isPartyA = contract.partyA.name === decodedName;
       const isPartyB = contract.partyB.name === decodedName;
 
@@ -160,12 +175,18 @@ router.get('/:partyName', async (req, res) => {
         if (!address && contract.partyB.address) address = contract.partyB.address;
       }
 
-      const plans = paymentMap[contract._id] || [];
-      const paidAmount = plans.filter(p => p.status === '已付款').reduce((s, p) => s + (p.paidAmount || p.amount), 0);
-      const pendingAmount = plans.filter(p => p.status === '待付款').reduce((s, p) => s + p.amount, 0);
-      const overdueAmount = plans.filter(p => p.status === '已逾期').reduce((s, p) => s + p.amount, 0);
+      const plans = paymentMap[cid] || [];
+      const paidAmount = plans
+        .filter(p => p.status === '已付款')
+        .reduce((s, p) => s + Number(p.paidAmount || 0), 0);
+      const pendingAmount = plans
+        .filter(p => p.status === '待付款')
+        .reduce((s, p) => s + Number(p.amount || 0), 0);
+      const overdueAmount = plans
+        .filter(p => p.status === '已逾期')
+        .reduce((s, p) => s + Number(p.amount || 0), 0);
 
-      totalAmount += contract.amount;
+      totalAmount += Number(contract.amount || 0);
       totalPaid += paidAmount;
       totalPending += pendingAmount;
       totalOverdue += overdueAmount;
@@ -175,15 +196,15 @@ router.get('/:partyName', async (req, res) => {
         contractNo: contract.contractNo,
         name: contract.name,
         type: contract.type,
-        amount: contract.amount,
+        amount: Number(contract.amount || 0),
         signDate: contract.signDate,
         effectiveDate: contract.effectiveDate,
         expiryDate: contract.expiryDate,
         status: contract.status,
         role: isPartyA ? '甲方' : '乙方',
         counterparty: isPartyA ? contract.partyB.name : contract.partyA.name,
-        executedAmount: contract.executedAmount || 0,
-        executionPercent: contract.executionPercent || 0,
+        executedAmount: Number(contract.executedAmount || 0),
+        executionPercent: contract.executionPercent || (contract.amount > 0 ? Math.round((contract.executedAmount / contract.amount) * 1000) / 10 : 0),
         paidAmount,
         pendingAmount,
         overdueAmount,
@@ -193,29 +214,30 @@ router.get('/:partyName', async (req, res) => {
 
     const timeline = [];
     contracts.forEach(contract => {
+      const cid = toIdString(contract._id);
       const role = contract.partyA.name === decodedName ? '甲方' : '乙方';
       timeline.push({
-        id: `contract-${contract._id}`,
+        id: `contract-${cid}`,
         date: contract.signDate,
         type: 'contract',
         title: `签订合同：${contract.name}`,
-        description: `合同编号 ${contract.contractNo}，金额 ¥${contract.amount.toLocaleString()}，${contract.partyA.name} 与 ${contract.partyB.name}`,
+        description: `合同编号 ${contract.contractNo}，金额 ¥${Number(contract.amount || 0).toLocaleString()}，${contract.partyA.name} 与 ${contract.partyB.name}`,
         contractId: contract._id,
         status: contract.status,
         role
       });
 
-      const plans = paymentMap[contract._id] || [];
+      const plans = paymentMap[cid] || [];
       plans.forEach(plan => {
         if (plan.status === '已付款' && plan.paidDate) {
           timeline.push({
-            id: `payment-${plan._id}`,
+            id: `payment-${toIdString(plan._id)}`,
             date: plan.paidDate,
             type: 'payment',
             title: `收款完成：${plan.nodeName}`,
-            description: `合同 ${contract.contractNo} - ${plan.nodeName}，实际收款 ¥${(plan.paidAmount || plan.amount).toLocaleString()}`,
+            description: `合同 ${contract.contractNo} - ${plan.nodeName}，实际收款 ¥${Number(plan.paidAmount || 0).toLocaleString()}`,
             contractId: contract._id,
-            amount: plan.paidAmount || plan.amount
+            amount: Number(plan.paidAmount || 0)
           });
         }
       });
