@@ -5,6 +5,8 @@ import Dashboard from './pages/Dashboard'
 import ContractList from './pages/ContractList'
 import ContractDetail from './pages/ContractDetail'
 import CalendarView from './pages/CalendarView'
+import LedgerList from './pages/LedgerList'
+import LedgerDetail from './pages/LedgerDetail'
 
 function App() {
   return (
@@ -15,6 +17,8 @@ function App() {
           <Route path="contracts" element={<ContractList />} />
           <Route path="contracts/:id" element={<ContractDetail />} />
           <Route path="calendar" element={<CalendarView />} />
+          <Route path="ledgers" element={<LedgerList />} />
+          <Route path="ledgers/:partyName" element={<LedgerDetail />} />
         </Route>
       </Routes>
     </ContractProvider>

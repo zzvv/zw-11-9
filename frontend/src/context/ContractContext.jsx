@@ -9,6 +9,8 @@ export const ContractProvider = ({ children }) => {
   const [contracts, setContracts] = useState([])
   const [stats, setStats] = useState(null)
   const [alerts, setAlerts] = useState([])
+  const [ledgers, setLedgers] = useState([])
+  const [ledgerDetail, setLedgerDetail] = useState(null)
   const [loading, setLoading] = useState(false)
 
   const fetchContracts = useCallback(async (filters = {}) => {
@@ -66,6 +68,34 @@ export const ContractProvider = ({ children }) => {
     return res.data
   }
 
+  const fetchLedgers = useCallback(async (filters = {}) => {
+    setLoading(true)
+    try {
+      const params = new URLSearchParams()
+      Object.entries(filters).forEach(([k, v]) => { if (v) params.append(k, v) })
+      const res = await axios.get(`${API_BASE}/ledgers?${params}`)
+      setLedgers(res.data.data || [])
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const fetchLedgerDetail = useCallback(async (partyName) => {
+    setLoading(true)
+    try {
+      const res = await axios.get(`${API_BASE}/ledgers/${encodeURIComponent(partyName)}`)
+      setLedgerDetail(res.data.data)
+      return res.data.data
+    } catch (err) {
+      console.error(err)
+      return null
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     fetchContracts()
     fetchStats()
@@ -74,9 +104,10 @@ export const ContractProvider = ({ children }) => {
 
   return (
     <ContractContext.Provider value={{
-      contracts, stats, alerts, loading,
+      contracts, stats, alerts, ledgers, ledgerDetail, loading,
       fetchContracts, fetchStats, fetchAlerts,
-      createContract, updateContract, deleteContract, importContracts
+      createContract, updateContract, deleteContract, importContracts,
+      fetchLedgers, fetchLedgerDetail
     }}>
       {children}
     </ContractContext.Provider>
